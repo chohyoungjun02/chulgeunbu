@@ -22,7 +22,9 @@ module.exports = (req, res) => {
 
   let alarm = 'none';
   if (list.length) {
-    const fire = Math.min(...list.map(x => x.s - x.l));
+    // 하루에 근무가 여러 개면 가장 먼저 출근하는 근무 기준으로 알람 하나만 만듭니다.
+    const first = list.reduce((a, b) => (b.s < a.s ? b : a));
+    const fire = first.s - first.l;
     const t = new Date(day.getTime() + fire * 60000);
     alarm = t.toISOString().slice(0, 19) + '+09:00';
   }
