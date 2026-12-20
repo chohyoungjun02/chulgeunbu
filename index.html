@@ -232,13 +232,7 @@ function alarmViewManual(list,n){
   ${n?`<div class="big">${t}</div><div class="sub">${n.d.getMonth()+1}/${n.d.getDate()}(${DAYS[n.d.getDay()]}) · ${n.w.name} 출근 ${hm(n.r.start)}</div>
   <p><a class="btn" href="${link}">⏰ 이 알람 아이폰에 설정 (단축어 실행)</a></p>
   <button class="ghost" onclick="navigator.clipboard?.writeText('${t}').catch(()=>{});this.textContent='복사됨 '+'${t}'">시간 복사</button>`:'<div>예정된 알람이 없어요</div>'}</div>
-  <div class="card"><b>예정 알람</b>${list.slice(0,10).map(x=>`<div class="row"><span>${x.d.getMonth()+1}/${x.d.getDate()}(${DAYS[x.d.getDay()]}) ${hm(x.r.start-x.w.lead)}</span><span class="sub">${x.w.name}</span></div>`).join('')||'<div class="sub">없음</div>'}</div>
-  <div class="card"><b>1회 설정: 아이폰 단축어 만들기</b><ol class="sub">
-  <li>단축어 앱 → + 새 단축어 → 이름을 <b>출근알람</b> 으로</li>
-  <li>동작 추가: <b>입력에서 날짜 가져오기</b> (입력: 단축어 입력)</li>
-  <li>동작 추가: <b>알람 만들기</b> → 시간을 위 '날짜' 변수로, 반복 없음</li>
-  <li>(선택) 단축어 앱 → 자동화 → 개인용 자동화 → 시각 21:00 매일 → <b>알림 보내기</b> "출근부 열어서 내일 알람 설정" ,'즉시 실행' 켜기</li></ol>
-  <div class="sub">매일 저녁 위 버튼을 한 번 누르면 다음 출근 알람이 시계 앱에 생성돼요. 앱이 아니라서 완전 자동은 아니에요.</div></div>`}
+  <div class="card"><b>예정 알람</b>${list.slice(0,10).map(x=>`<div class="row"><span>${x.d.getMonth()+1}/${x.d.getDate()}(${DAYS[x.d.getDay()]}) ${hm(x.r.start-x.w.lead)}</span><span class="sub">${x.w.name}</span></div>`).join('')||'<div class="sub">없음</div>'}</div>`}
 
 gen();render();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
