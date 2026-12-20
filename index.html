@@ -207,7 +207,7 @@ function alarmView(){
   <li>단축어 앱 → <b>자동화</b> → + → <b>개인용 자동화</b> → <b>특정 시간</b> → 매일 21:00 → <b>즉시 실행</b></li>
   <li>동작 추가: <b>URL</b> → 위 주소 붙여넣기</li>
   <li>동작 추가: <b>URL 콘텐츠 가져오기</b></li>
-  <li>동작 추가: <b>조건</b> → URL 콘텐츠 <b>이(가) 다음과 같지 않음</b> → <code>none</code></li>
+  <li>동작 추가: <b>조건</b> → URL 콘텐츠 <b>값을 가지고 있음</b> (내일 출근이 없으면 응답이 비어 있어요. 없을 때는 <b>이 단축어 중단</b>)</li>
   <li>조건 안에: <b>입력에서 날짜 가져오기</b>(URL 콘텐츠) → <b>알람 만들기</b>(시간 = 날짜, 반복 없음)</li></ol>
   <div class="sub">※ 알바·근무 일정을 바꾸면 이 주소도 바뀌어요. 바꾼 뒤엔 새 주소를 단축어에 다시 붙여 넣으세요.</div></div>`;
   const backup=`<div class="card"><b>백업</b><div class="sub">데이터는 이 기기 브라우저에만 저장돼요.</div><div class="row"><button class="ghost" onclick="exportData()">내보내기</button><input type="file" accept=".json" onchange="importData(this)"></div></div>`;

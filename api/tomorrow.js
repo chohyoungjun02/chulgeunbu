@@ -1,5 +1,5 @@
 // GET /api/tomorrow?c=<base64url JSON>[&d=1][&format=json]
-// 내일(한국시간) 출근 기상 알람 시각을 ISO 문자열(+09:00)로 돌려줍니다. 없으면 "none".
+// 내일(한국시간) 출근 기상 알람 시각을 ISO 문자열(+09:00)로 돌려줍니다. 없으면 빈 응답(단축어에서 "값을 가지고 있지 않음"으로 처리).
 // 데이터는 저장하지 않고, 요청 주소(c)에 담긴 설정만으로 계산합니다.
 module.exports = (req, res) => {
   const q = req.query || {};
@@ -29,5 +29,5 @@ module.exports = (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (q.format === 'json') return res.status(200).json({ date: ds, alarm });
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-  res.status(200).send(alarm);
+  res.status(200).send(alarm === 'none' ? '' : alarm);
 };
