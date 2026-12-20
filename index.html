@@ -57,8 +57,10 @@ const COLORS=['#4f8ef7','#f76b6b','#37b67a','#f5a524','#9b6bf7','#ec6bb4','#26b5
 const DAYS=['일','월','화','수','목','금','토'];
 let S={wps:[],recs:[],adj:[]};
 try{const x=localStorage.getItem('cgb');if(x)S=JSON.parse(x)}catch(e){}
+S.adj.forEach(a=>{if(a.kind=='adv')a.kind='ded'});
 const save=()=>{try{localStorage.setItem('cgb',JSON.stringify(S))}catch(e){}};
 const uid=()=>Math.random().toString(36).slice(2,9);
+let clip=null;
 let tab='cal',month=new Date(),selDay=ymd(new Date()),editWp=null,editRec=null,payMonth=new Date();
 const wp=id=>S.wps.find(w=>w.id==id);
 
@@ -79,7 +81,7 @@ const night=r=>{let e=r.end;if(e<=r.start)e+=1440;let n=0;for(let m=r.start;m<e;
 function pay(w,mo){
   const k=`${mo.getFullYear()}-${pad(mo.getMonth()+1)}`;
   const rs=S.recs.filter(r=>r.wp==w.id&&!r.off&&r.date.startsWith(k));
-  const s={days:rs.length,min:0,base:0,night:0,ot:0,hol:0,wk:0,bonus:0,adv:0,ded:0};
+  const s={days:rs.length,min:0,base:0,night:0,ot:0,hol:0,wk:0,bonus:0,ded:0};
   const weeks={};
   rs.forEach(r=>{const m=worked(r);s.min+=m;
     if(w.type=='hourly'){s.base+=m/60*w.amount;
@@ -91,9 +93,9 @@ function pay(w,mo){
     } else if(w.type=='daily')s.base+=w.amount;});
   if(w.type=='monthly'&&rs.length)s.base=w.amount;
   if(w.type=='hourly'&&w.wk)Object.values(weeks).forEach(m=>{if(m>=900)s.wk+=Math.min(m,2400)/60/40*8*w.amount});
-  S.adj.filter(a=>a.wp==w.id&&a.date.startsWith(k)).forEach(a=>{if(a.kind=='bonus')s.bonus+=a.amount;else if(a.kind=='adv')s.adv+=a.amount;else s.ded+=a.amount});
+  S.adj.filter(a=>a.wp==w.id&&a.date.startsWith(k)).forEach(a=>{if(a.kind=='bonus')s.bonus+=a.amount;else s.ded+=a.amount});
   s.gross=s.base+s.night+s.ot+s.hol+s.wk;s.tax=s.gross*w.tax/100;
-  s.net=s.gross+s.bonus-s.adv-s.ded-s.tax;return s;
+  s.net=s.gross+s.bonus-s.ded-s.tax;return s;
 }
 
 function render(){
@@ -116,9 +118,17 @@ function calView(){
     return `<div class="row" onclick="editRec=S.recs.find(x=>x.id=='${r.id}');render()"><div><b style="color:${w?.color}">●</b> ${w?.name||'(삭제됨)'}<div class="sub">${r.off?'휴무':`${hm(r.start)}–${hm(r.end)} · ${Math.floor(worked(r)/60)}시간 ${worked(r)%60}분`}</div></div><span>${!r.off&&r.alarm&&w?.alarm?'⏰':''}</span></div>`}).join('')||'<div class="sub">근무 기록이 없어요</div>';
   return `<div class="card"><div class="row"><button class="ghost" onclick="month=new Date(${y},${m-1},1);render()">‹</button><b>${y}년 ${m+1}월</b><button class="ghost" onclick="month=new Date(${y},${m+1},1);render()">›</button></div>
   <div class="grid sub">${DAYS.map(d=>`<div>${d}</div>`).join('')}</div><div class="grid">${cells}</div></div>
-  <div class="card"><div class="row"><b>${selDay}</b><button onclick="addRec()">+ 추가</button></div>${S.wps.length?list:'<div class="sub">먼저 알바 탭에서 일터를 추가하세요</div>'}</div>`;
+  <div class="card"><div class="row"><b>${selDay}</b><span><button onclick="addRec()">+ 추가</button></span></div>
+  ${clip?`<div class="row"><span class="sub">복사됨: ${wp(clip.wp)?.name||''} ${hm(clip.start)}–${hm(clip.end)}</span><span><button class="ghost" onclick="pasteRec()">붙여넣기</button> <button class="ghost" onclick="clip=null;render()">✕</button></span></div>`:''}${S.wps.length?list:'<div class="sub">먼저 알바 탭에서 일터를 추가하세요</div>'}</div>`;
 }
 function addRec(){if(!S.wps.length)return;const w=S.wps[0];const r={id:uid(),wp:w.id,date:selDay,start:w.start,end:w.end,brk:w.brk,hol:false,off:false,alarm:true};S.recs.push(r);save();editRec=r;render()}
+function copyRec(){const r=editRec;clip={wp:r.wp,start:r.start,end:r.end,brk:r.brk,hol:r.hol,alarm:r.alarm};
+  selDay=r.date;save();editRec=null;render()}
+function pasteRec(){if(!clip)return;
+  const ex=S.recs.find(r=>r.wp==clip.wp&&r.date==selDay);
+  if(ex){Object.assign(ex,{start:clip.start,end:clip.end,brk:clip.brk,hol:clip.hol,alarm:clip.alarm,off:false})}
+  else S.recs.push({id:uid(),wp:clip.wp,date:selDay,start:clip.start,end:clip.end,brk:clip.brk,hol:clip.hol,off:false,alarm:clip.alarm});
+  save();render()}
 function delRec(){ // 정기 근무 자동 입력이 되살리지 않도록, 오늘 이후 자동 일정은 '휴무'로 표시
   const r=editRec,w=wp(r.wp),t=ymd(new Date());
   if(w&&w.auto&&r.date>=t){r.off=true}else{S.recs=S.recs.filter(x=>x!==r)}
@@ -132,7 +142,7 @@ function recForm(){const r=editRec;
   <div class="row">휴게(분)<input type="number" value="${r.brk}" onchange="editRec.brk=+this.value"></div>
   <div class="row">휴일 근무<input type="checkbox" ${r.hol?'checked':''} onchange="editRec.hol=this.checked"></div>
   <div class="row">기상 알람<input type="checkbox" ${r.alarm?'checked':''} onchange="editRec.alarm=this.checked"></div>
-  <div class="row"><button class="red" onclick="delRec()">삭제</button><button onclick="selDay=editRec.date;save();editRec=null;render()">완료</button></div></div>`}
+  <div class="row"><button class="red" onclick="delRec()">삭제</button><button class="ghost" onclick="copyRec()">복사</button><button onclick="selDay=editRec.date;save();editRec=null;render()">완료</button></div></div>`}
 
 function wpList(){return `<div class="card"><button onclick="newWp()">+ 알바 추가</button></div>`+S.wps.map(w=>`<div class="card" onclick="editWp=wp('${w.id}');render()"><div class="row"><b style="color:${w.color}">● ${w.name}</b><span class="sub">${{hourly:'시급',daily:'일급',monthly:'월급'}[w.type]} ${won(w.amount)}</span></div><div class="sub">${hm(w.start)}–${hm(w.end)} ${w.alarm?`· ⏰ ${w.lead}분 전`:''}</div></div>`).join('')}
 function newWp(){const w={id:uid(),name:'새 알바',color:COLORS[S.wps.length%8],type:'hourly',amount:10320,start:540,end:1080,brk:60,days:[1,2,3,4,5],auto:true,night:false,ot:false,hol:false,wk:false,tax:0,alarm:true,lead:60};S.wps.push(w);save();editWp=w;render()}
@@ -162,9 +172,9 @@ function payView(){
   S.wps.map(w=>{const s=pay(w,payMonth);const r=(l,v)=>v?`<div class="row"><span>${l}</span><span class="sub">${v}</span></div>`:'';
     return `<div class="card"><b style="color:${w.color}">● ${w.name}</b>
     ${r('근무',`${s.days}일 · ${Math.floor(s.min/60)}시간 ${s.min%60}분`)}${r('기본급',won(s.base))}${r('주휴수당',s.wk&&won(s.wk))}${r('야간수당',s.night&&won(s.night))}${r('연장수당',s.ot&&won(s.ot))}${r('휴일수당',s.hol&&won(s.hol))}
-    ${r('상여',s.bonus&&'+'+won(s.bonus))}${r('가불',s.adv&&'-'+won(s.adv))}${r('기타 공제',s.ded&&'-'+won(s.ded))}${r('세금·보험',s.tax&&'-'+won(s.tax))}
+    ${r('상여',s.bonus&&'+'+won(s.bonus))}${r('기타 공제',s.ded&&'-'+won(s.ded))}${r('세금·보험',s.tax&&'-'+won(s.tax))}
     <div class="row"><b>실수령액</b><b>${won(s.net)}</b></div>
-    <div class="row"><select id="k${w.id}"><option value="adv">가불</option><option value="bonus">상여</option><option value="ded">기타 공제</option></select><input id="v${w.id}" type="number" placeholder="금액"><button onclick="addAdj('${w.id}')">추가</button></div></div>`}).join('')||'<div class="card sub">알바를 먼저 추가하세요</div>'}
+    <div class="row"><select id="k${w.id}"><option value="bonus">상여</option><option value="ded">기타 공제</option></select><input id="v${w.id}" type="number" placeholder="금액"><button onclick="addAdj('${w.id}')">추가</button></div></div>`}).join('')||'<div class="card sub">알바를 먼저 추가하세요</div>'}
 function addAdj(id){const v=+$('#v'+id).value;if(!v)return;const mo=payMonth;S.adj.push({id:uid(),wp:id,kind:$('#k'+id).value,amount:v,date:`${mo.getFullYear()}-${pad(mo.getMonth()+1)}-01`});save();render()}
 
 function nextAlarm(){
