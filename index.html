@@ -81,7 +81,7 @@ const night=r=>{let e=r.end;if(e<=r.start)e+=1440;let n=0;for(let m=r.start;m<e;
 function pay(w,mo){
   const k=`${mo.getFullYear()}-${pad(mo.getMonth()+1)}`;
   const rs=S.recs.filter(r=>r.wp==w.id&&!r.off&&r.date.startsWith(k));
-  const s={days:rs.length,min:0,base:0,night:0,ot:0,hol:0,wk:0,bonus:0,ded:0};
+  const s={days:rs.length,min:0,base:0,night:0,ot:0,hol:0,wk:0};
   const weeks={};
   rs.forEach(r=>{const m=worked(r);s.min+=m;
     if(w.type=='hourly'){s.base+=m/60*w.amount;
@@ -93,9 +93,8 @@ function pay(w,mo){
     } else if(w.type=='daily')s.base+=w.amount;});
   if(w.type=='monthly'&&rs.length)s.base=w.amount;
   if(w.type=='hourly'&&w.wk)Object.values(weeks).forEach(m=>{if(m>=900)s.wk+=Math.min(m,2400)/60/40*8*w.amount});
-  S.adj.filter(a=>a.wp==w.id&&a.date.startsWith(k)).forEach(a=>{if(a.kind=='bonus')s.bonus+=a.amount;else s.ded+=a.amount});
-  s.gross=s.base+s.night+s.ot+s.hol+s.wk;s.tax=s.gross*w.tax/100;
-  s.net=s.gross+s.bonus-s.ded-s.tax;return s;
+    s.gross=s.base+s.night+s.ot+s.hol+s.wk;s.tax=s.gross*w.tax/100;
+  s.net=s.gross-s.tax;return s;
 }
 
 function render(){
@@ -172,10 +171,8 @@ function payView(){
   S.wps.map(w=>{const s=pay(w,payMonth);const r=(l,v)=>v?`<div class="row"><span>${l}</span><span class="sub">${v}</span></div>`:'';
     return `<div class="card"><b style="color:${w.color}">● ${w.name}</b>
     ${r('근무',`${s.days}일 · ${Math.floor(s.min/60)}시간 ${s.min%60}분`)}${r('기본급',won(s.base))}${r('주휴수당',s.wk&&won(s.wk))}${r('야간수당',s.night&&won(s.night))}${r('연장수당',s.ot&&won(s.ot))}${r('휴일수당',s.hol&&won(s.hol))}
-    ${r('상여',s.bonus&&'+'+won(s.bonus))}${r('기타 공제',s.ded&&'-'+won(s.ded))}${r('세금·보험',s.tax&&'-'+won(s.tax))}
-    <div class="row"><b>실수령액</b><b>${won(s.net)}</b></div>
-    <div class="row"><select id="k${w.id}"><option value="bonus">상여</option><option value="ded">기타 공제</option></select><input id="v${w.id}" type="number" placeholder="금액"><button onclick="addAdj('${w.id}')">추가</button></div></div>`}).join('')||'<div class="card sub">알바를 먼저 추가하세요</div>'}
-function addAdj(id){const v=+$('#v'+id).value;if(!v)return;const mo=payMonth;S.adj.push({id:uid(),wp:id,kind:$('#k'+id).value,amount:v,date:`${mo.getFullYear()}-${pad(mo.getMonth()+1)}-01`});save();render()}
+    ${r('세금·보험',s.tax&&'-'+won(s.tax))}
+    <div class="row"><b>실수령액</b><b>${won(s.net)}</b></div></div>`}).join('')||'<div class="card sub">알바를 먼저 추가하세요</div>'}
 
 function nextAlarm(){ // 하루에 근무가 여러 개면 가장 먼저 출근하는 근무 하나만
   const now=new Date();const byDay={};
