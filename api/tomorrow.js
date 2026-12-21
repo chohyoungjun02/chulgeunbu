@@ -1,10 +1,24 @@
-// GET /api/tomorrow?c=<base64url JSON>[&d=1][&format=json]
+// GET /api/tomorrow?id=<앱 코드>[&d=1][&format=json]   (서버에 저장된 일정 사용)
+//  또는 /api/tomorrow?c=<base64url JSON>  (예전 방식: 주소 안에 일정 포함)
 // 내일(한국시간) 출근 기상 알람 시각을 ISO 문자열(+09:00)로 돌려줍니다. 없으면 빈 응답(단축어에서 "값을 가지고 있지 않음"으로 처리).
-// 데이터는 저장하지 않고, 요청 주소(c)에 담긴 설정만으로 계산합니다.
-module.exports = (req, res) => {
+// id 방식은 /api/sync 로 저장된 일정을, c 방식은 주소에 담긴 일정을 사용합니다.
+const { cmd } = require('../lib/redis');
+
+module.exports = async (req, res) => {
   const q = req.query || {};
   let cfg = { p: [], ov: [] };
-  try { cfg = JSON.parse(Buffer.from(String(q.c || ''), 'base64url').toString('utf8')); } catch (e) {}
+  res.setHeader('Cache-Control', 'no-store');
+  if (q.id !== undefined) {
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(String(q.id))) return res.status(400).json({ error: 'bad_id' });
+    try {
+      const raw = await cmd(['GET', 'cfg:' + q.id]);
+      if (raw) cfg = JSON.parse(raw);
+    } catch (e) {
+      return res.status(e.message === 'storage_not_configured' ? 503 : 502).json({ error: e.message });
+    }
+  } else {
+    try { cfg = JSON.parse(Buffer.from(String(q.c || ''), 'base64url').toString('utf8')); } catch (e) {}
+  }
   const KST = 9 * 3600 * 1000;
   const k = new Date(Date.now() + KST);
   const base = Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate());
@@ -28,7 +42,6 @@ module.exports = (req, res) => {
     const t = new Date(day.getTime() + fire * 60000);
     alarm = t.toISOString().slice(0, 19) + '+09:00';
   }
-  res.setHeader('Cache-Control', 'no-store');
   if (q.format === 'json') return res.status(200).json({ date: ds, alarm });
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.status(200).send(alarm === 'none' ? '' : alarm);

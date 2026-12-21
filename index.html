@@ -58,7 +58,22 @@ const DAYS=['일','월','화','수','목','금','토'];
 let S={wps:[],recs:[],adj:[]};
 try{const x=localStorage.getItem('cgb');if(x)S=JSON.parse(x)}catch(e){}
 S.adj.forEach(a=>{if(a.kind=='adv')a.kind='ded'});
-const save=()=>{try{localStorage.setItem('cgb',JSON.stringify(S))}catch(e){}};
+function newId(){const b=crypto.getRandomValues(new Uint8Array(16));return btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+if(!S.cid)S.cid=newId();
+const save=()=>{try{localStorage.setItem('cgb',JSON.stringify(S))}catch(e){}scheduleSync()};
+// --- 서버 동기화: 일정이 바뀔 때마다 알람 계산용 설정을 서버에 저장 ---
+let syncTimer=null,syncMsg='';
+function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(syncNow,1500)}
+async function syncNow(){
+  try{
+    const r=await fetch('/api/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:S.cid,cfg:alarmCfg()})});
+    const j=await r.json().catch(()=>({}));
+    syncMsg=r.ok?'✅ 서버에 일정 저장됨 ('+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})+')'
+      :(j.error=='storage_not_configured'?'⚠️ 서버 저장소가 아직 연결되지 않았어요 (Vercel Storage → Upstash Redis 연결 필요)':'⚠️ 서버 저장 실패 ('+(j.error||r.status)+')');
+  }catch(e){syncMsg='⚠️ 오프라인이에요. 인터넷이 연결되면 자동으로 다시 저장해요.'}
+  const el=document.getElementById('syncState');if(el)el.textContent=syncMsg;
+}
+addEventListener('online',scheduleSync);
 const uid=()=>Math.random().toString(36).slice(2,9);
 let clip=null;
 let tab='cal',month=new Date(),selDay=ymd(new Date()),editWp=null,editRec=null,payMonth=new Date();
@@ -185,15 +200,14 @@ function nextAlarm(){ // 하루에 근무가 여러 개면 가장 먼저 출근�
 // 서버(/api/tomorrow)가 "내일 알람 시각"을 계산하도록 설정을 주소에 담습니다. (서버에는 저장되지 않음)
 function alarmCfg(){
   const p=S.wps.filter(w=>w.alarm&&w.auto&&w.days.length).map(w=>({w:w.days.map(d=>d+1),s:w.start,l:w.lead}));
-  const t=new Date();t.setHours(0,0,0,0);const lim=new Date(t);lim.setDate(t.getDate()+60);
+  const t=new Date();t.setHours(0,0,0,0);const lim=new Date(t);lim.setDate(t.getDate()+120);
   const ov=[];
   S.recs.forEach(r=>{const w=wp(r.wp);if(!w||!w.alarm)return;const d=parse(r.date);if(d<t||d>lim)return;
     ov.push(!r.off&&r.alarm?[r.date,r.start,w.lead]:[r.date,-1,0])});
   return {p,ov};
 }
 function alarmUrl(){
-  const c=btoa(JSON.stringify(alarmCfg())).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-  return location.origin+'/api/tomorrow?c='+c;
+  return location.origin+'/api/tomorrow?id='+S.cid;
 }
 async function testApi(){
   const el=$('#apiTest');el.textContent='확인 중…';
@@ -203,12 +217,13 @@ async function testApi(){
 }
 function copyUrl(){const u=alarmUrl();navigator.clipboard?.writeText(u).then(()=>{$('#copyBtn').textContent='복사됨 ✓'}).catch(()=>{$('#urlBox').select()})}
 function exportData(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='chulgeunbu-backup.json';a.click()}
-function importData(inp){const f=inp.files[0];if(!f)return;f.text().then(t=>{try{const x=JSON.parse(t);if(x.wps&&x.recs){S=x;save();render()}}catch(e){alert('백업 파일이 올바르지 않아요')}})}
+function importData(inp){const f=inp.files[0];if(!f)return;f.text().then(t=>{try{const x=JSON.parse(t);if(x.wps&&x.recs){S=x;if(!S.cid)S.cid=newId();save();render()}}catch(e){alert('백업 파일이 올바르지 않아요')}})}
 
 function alarmView(){
   const list=nextAlarm();const n=list[0];
   const auto=`<div class="card"><b>매일 밤 자동 알람 (추천)</b>
-  <div class="sub">매일 밤 아이폰이 이 주소로 "내일 기상 시각"을 받아 알람을 자동으로 만들어요. 앱을 열 필요가 없어요.</div>
+  <div class="sub">매일 밤 아이폰이 이 주소로 "내일 기상 시각"을 받아 알람을 자동으로 만들어요. 주소는 고정이라 <b>한 번만</b> 붙여 넣으면 되고, 근무를 바꾸면 서버에 자동 저장돼요.</div>
+  <div class="sub" id="syncState">${syncMsg||'서버 저장 상태 확인 중…'}</div>
   <div class="row"><input id="urlBox" readonly value="${alarmUrl()}" style="max-width:100%;width:100%"></div>
   <div class="row"><button id="copyBtn" onclick="copyUrl()">주소 복사</button><button class="ghost" onclick="testApi()">응답 테스트</button></div>
   <div class="sub" id="apiTest"></div>
@@ -216,10 +231,10 @@ function alarmView(){
   <li>단축어 앱 → <b>자동화</b> → + → <b>개인용 자동화</b> → <b>특정 시간</b> → 매일 21:00 → <b>즉시 실행</b></li>
   <li>동작 추가: <b>URL</b> → 위 주소 붙여넣기</li>
   <li>동작 추가: <b>URL 콘텐츠 가져오기</b></li>
-  <li>동작 추가: <b>조건</b> → URL 콘텐츠 <b>값을 가지고 있음</b> (내일 출근이 없으면 응답이 비어 있어요. 없을 때는 <b>이 단축어 중단</b>)</li>
+  <li>동작 추가: <b>입력에서 날짜 가져오기</b>(URL 콘텐츠) → 이어서 <b>조건</b> → 그 <b>날짜</b> <b>값을 가지고 있음</b> (내일 출근이 없으면 비어 있어요. 없을 때는 <b>이 단축어 중단</b>)</li>
   <li>조건 안에: <b>입력에서 날짜 가져오기</b>(URL 콘텐츠) → <b>알람 만들기</b>(시간 = 날짜, 반복 없음)</li></ol>
-  <div class="sub">※ 알바·근무 일정을 바꾸면 이 주소도 바뀌어요. 바꾼 뒤엔 새 주소를 단축어에 다시 붙여 넣으세요.</div></div>`;
-  const backup=`<div class="card"><b>백업</b><div class="sub">데이터는 이 기기 브라우저에만 저장돼요.</div><div class="row"><button class="ghost" onclick="exportData()">내보내기</button><input type="file" accept=".json" onchange="importData(this)"></div></div>`;
+  <div class="sub">※ 이 주소의 코드는 비밀번호처럼 다뤄 주세요. 남에게 공유하지 마세요.</div></div>`;
+  const backup=`<div class="card"><b>백업</b><div class="sub">근무 기록은 이 기기 브라우저에 저장되고, 알람 계산용 일정만 서버에 저장돼요.</div><div class="row"><button class="ghost" onclick="exportData()">내보내기</button><input type="file" accept=".json" onchange="importData(this)"></div></div>`;
   return auto+alarmViewManual(list,n)+backup;
 }
 function alarmViewManual(list,n){
@@ -231,7 +246,7 @@ function alarmViewManual(list,n){
   <button class="ghost" onclick="navigator.clipboard?.writeText('${t}').catch(()=>{});this.textContent='복사됨 '+'${t}'">시간 복사</button>`:'<div>예정된 알람이 없어요</div>'}</div>
   <div class="card"><b>예정 알람</b>${list.slice(0,10).map(x=>`<div class="row"><span>${x.d.getMonth()+1}/${x.d.getDate()}(${DAYS[x.d.getDay()]}) ${hm(x.r.start-x.w.lead)}</span><span class="sub">${x.w.name}</span></div>`).join('')||'<div class="sub">없음</div>'}</div>`}
 
-gen();render();
+gen();render();scheduleSync();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 </script>
 </body>
