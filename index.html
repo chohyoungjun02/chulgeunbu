@@ -73,7 +73,7 @@ const DAYS=['일','월','화','수','목','금','토'];
 let S={wps:[],recs:[],adj:[]};
 try{const x=localStorage.getItem('cgb');if(x)S=JSON.parse(x)}catch(e){}
 // 2027 최저시급 10,700원: 배라 시급 1월부터 자동 적용(1회)
-try{S.wps.forEach(w=>{if(/배라/.test(w.name)&&w.type=='hourly'&&!w.raise&&w.amount<10700)w.raise=[{from:'2027-01-01',amount:10700}]})}catch(e){}
+try{S.wps.forEach(w=>{if(/아웃백/.test(w.name)&&w.cut===undefined){w.cut=15;w.payday=25}});S.wps.forEach(w=>{if(/배라/.test(w.name)&&w.type=='hourly'&&!w.raise&&w.amount<10700)w.raise=[{from:'2027-01-01',amount:10700}]})}catch(e){}
 S.adj.forEach(a=>{if(a.kind=='adv')a.kind='ded'});
 function newId(){const b=crypto.getRandomValues(new Uint8Array(16));return btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 if(!S.cid)S.cid=newId();
@@ -111,9 +111,13 @@ const worked=r=>{if(r.off)return 0;let e=r.end;if(e<=r.start)e+=1440;return Math
 const night=r=>{let e=r.end;if(e<=r.start)e+=1440;let n=0;for(let m=r.start;m<e;m++){const t=m%1440;if(t<360||t>=1320)n++}return Math.min(n,worked(r))};
 
 const rate=(w,d)=>{let a=w.amount;(w.raise||[]).slice().sort((x,y)=>x.from<y.from?-1:1).forEach(x=>{if(d>=x.from)a=x.amount});return a};
+// 정산기간: cut(마감일)이 있으면 전월 (cut+1)일 ~ 당월 cut일, 없으면 달력 월
+function period(w,mo){const y=mo.getFullYear(),m=mo.getMonth();
+  if(!w.cut)return [ymd(new Date(y,m,1)),ymd(new Date(y,m+1,0))];
+  return [ymd(new Date(y,m-1,w.cut+1)),ymd(new Date(y,m,w.cut))]}
 function pay(w,mo){
   const k=`${mo.getFullYear()}-${pad(mo.getMonth()+1)}`;
-  const rs=S.recs.filter(r=>r.wp==w.id&&!r.off&&r.date.startsWith(k));
+  const [p0,p1]=period(w,mo);const rs=S.recs.filter(r=>r.wp==w.id&&!r.off&&r.date>=p0&&r.date<=p1);
   const s={days:rs.length,min:0,base:0,night:0,ot:0,hol:0,wk:0};
   const weeks={};
   rs.forEach(r=>{const m=worked(r);s.min+=m;const R=rate(w,r.date);
@@ -167,7 +171,8 @@ function calView(){
   let cells='';for(let i=0;i<first;i++)cells+='<div class="cd" style="cursor:default"></div>';
   for(let d=1;d<=n;d++){const k=`${y}-${pad(m+1)}-${pad(d)}`,dow=(first+d-1)%7;
     const recs=S.recs.filter(r=>r.date==k&&!r.off&&!calHide[r.wp]).sort((a,b)=>a.start-b.start);
-    const pills=recs.map(r=>`<div class="pill" style="background:${wp(r.wp)?.color||'#999'}">${dur(worked(r))}</div>`).join('');
+    const payPills=vis.filter(w=>w.cut&&(w.payday||25)==d).map(w=>`<div class="pill" style="background:${w.color}">급여 지급일</div>`).join('');
+    const pills=payPills+recs.map(r=>`<div class="pill" style="background:${wp(r.wp)?.color||'#999'}">${dur(worked(r))}</div>`).join('');
     let amt=recs.reduce((a,r)=>a+(wp(r.wp)?recPay(wp(r.wp),r):0),0),tags='';
     if(wk[k]){amt+=wk[k];tags+='<div class="tag"><i>●</i> 주휴 수당</div>'}
     let neg=false;
@@ -206,6 +211,7 @@ function recForm(){const r=editRec;
   <div class="row"><button class="red" onclick="delRec()">삭제</button><button class="ghost" onclick="copyRec()">복사</button><button onclick="selDay=editRec.date;save();editRec=null;render()">완료</button></div></div>`}
 
 function wpList(){return `<div class="card"><button onclick="newWp()">+ 알바 추가</button></div>`+S.wps.map(w=>`<div class="card" onclick="editWp=wp('${w.id}');render()"><div class="row"><b style="color:${w.color}">● ${w.name}</b><span class="sub">${{hourly:'시급',daily:'일급',monthly:'월급'}[w.type]} ${won(w.amount)}</span></div><div class="sub">${hm(w.start)}–${hm(w.end)} ${w.alarm?`· ⏰ ${w.lead}분 전`:''}</div></div>`).join('')}
+function setCut(v){editWp.cut=+v||0;if(editWp.cut&&!editWp.payday)editWp.payday=25;render()}
 function addRaise(){const f=document.getElementById('rf').value,a=+document.getElementById('ra').value;if(!f||!a)return;(editWp.raise=editWp.raise||[]).push({from:f,amount:a});render()}
 function newWp(){const w={id:uid(),name:'새 알바',color:COLORS[S.wps.length%8],type:'hourly',amount:10320,raise:[{from:'2027-01-01',amount:10700}],start:540,end:1080,brk:60,days:[1,2,3,4,5],auto:true,night:false,ot:false,hol:false,wk:false,tax:0,alarm:true,lead:60};S.wps.push(w);save();editWp=w;render()}
 function wpForm(){const w=editWp;const cb=(k,l)=>`<div class="row">${l}<input type="checkbox" ${w[k]?'checked':''} onchange="editWp.${k}=this.checked"></div>`;
@@ -215,6 +221,8 @@ function wpForm(){const w=editWp;const cb=(k,l)=>`<div class="row">${l}<input ty
   <div class="row">금액(원)<input type="number" value="${w.amount}" onchange="editWp.amount=+this.value"></div>
   ${w.type=='hourly'?'<div class="sub">참고: 2026년 최저시급 10,320원 · 2027년 10,700원</div>':''}
   ${w.type!='monthly'?`<div class="row" style="padding-bottom:0">금액 변경 예약</div><div class="rz"><input type="date" id="rf"><input type="number" id="ra" placeholder="금액(원)" inputmode="numeric"><button onclick="addRaise()">추가</button></div>${(w.raise||[]).map((x,i)=>`<div class="rl"><span class="sub">${x.from}부터 ${x.amount.toLocaleString('ko-KR')}원</span><button class="ghost" style="padding:0 14px" onclick="editWp.raise.splice(${i},1);render()">✕</button></div>`).join('')}`:''}
+  <div class="row">정산 방식<select onchange="setCut(this.value)"><option value="0" ${!w.cut?'selected':''}>달력 월 (1일~말일)</option><option value="15" ${w.cut?'selected':''}>기간 지정 (마감일 기준)</option></select></div>
+  ${w.cut?`<div class="row">마감일 (매월 몇 일까지)<input type="number" min="1" max="28" value="${w.cut}" onchange="editWp.cut=Math.min(28,Math.max(1,+this.value||15));render()"></div><div class="row">급여 지급일<input type="number" min="1" max="31" value="${w.payday||25}" onchange="editWp.payday=+this.value||25"></div><div class="sub">전월 ${w.cut+1}일 ~ 당월 ${w.cut}일 근무분을 당월 ${w.payday||25}일에 지급</div>`:''}
   <div class="row">출근<input type="time" value="${hm(w.start)}" onchange="editWp.start=toMin(this.value)"></div>
   <div class="row">퇴근<input type="time" value="${hm(w.end)}" onchange="editWp.end=toMin(this.value)"></div>
   <div class="row">휴게(분)<input type="number" value="${w.brk}" onchange="editWp.brk=+this.value"></div></div>
@@ -233,7 +241,8 @@ function payView(){
   return `<div class="card"><div class="row"><button class="ghost" onclick="payMonth=new Date(${y},${m-1},1);render()">‹</button><b>${y}년 ${m+1}월</b><button class="ghost" onclick="payMonth=new Date(${y},${m+1},1);render()">›</button></div>
   <div class="sub">실수령 합계</div><div class="big">${won(tot)}</div></div>`+
   S.wps.map(w=>{const s=pay(w,payMonth);const r=(l,v)=>v?`<div class="row"><span>${l}</span><span class="sub">${v}</span></div>`:'';
-    return `<div class="card"><b style="color:${w.color}">● ${w.name}</b>
+    const pr=period(w,payMonth);
+    return `<div class="card"><b style="color:${w.color}">● ${w.name}</b>${w.cut?`<div class="sub">${pr[0].slice(5).replace('-','/')} ~ ${pr[1].slice(5).replace('-','/')} 근무분 · ${m+1}/${w.payday||25} 지급</div>`:''}
     ${r('근무',`${s.days}일 · ${Math.floor(s.min/60)}시간 ${s.min%60}분`)}${r('기본급',won(s.base))}${r('주휴수당',s.wk&&won(s.wk))}${r('야간수당',s.night&&won(s.night))}${r('연장수당',s.ot&&won(s.ot))}${r('휴일수당',s.hol&&won(s.hol))}
     ${r('세금·보험',s.tax&&'-'+won(s.tax))}
     <div class="row"><b>실수령액</b><b>${won(s.net)}</b></div></div>`}).join('')||'<div class="card sub">알바를 먼저 추가하세요</div>'}
