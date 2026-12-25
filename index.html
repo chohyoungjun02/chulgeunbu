@@ -67,6 +67,8 @@ const COLORS=['#4f8ef7','#f76b6b','#37b67a','#f5a524','#9b6bf7','#ec6bb4','#26b5
 const DAYS=['일','월','화','수','목','금','토'];
 let S={wps:[],recs:[],adj:[]};
 try{const x=localStorage.getItem('cgb');if(x)S=JSON.parse(x)}catch(e){}
+// 2027 최저시급 10,700원: 배라 시급 1월부터 자동 적용(1회)
+try{S.wps.forEach(w=>{if(/배라/.test(w.name)&&w.type=='hourly'&&!w.raise&&w.amount<10700)w.raise=[{from:'2027-01-01',amount:10700}]})}catch(e){}
 S.adj.forEach(a=>{if(a.kind=='adv')a.kind='ded'});
 function newId(){const b=crypto.getRandomValues(new Uint8Array(16));return btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 if(!S.cid)S.cid=newId();
@@ -103,21 +105,22 @@ function gen(){ // 정기 근무 자동 입력 (앞으로 14일)
 const worked=r=>{if(r.off)return 0;let e=r.end;if(e<=r.start)e+=1440;return Math.max(0,e-r.start-r.brk)};
 const night=r=>{let e=r.end;if(e<=r.start)e+=1440;let n=0;for(let m=r.start;m<e;m++){const t=m%1440;if(t<360||t>=1320)n++}return Math.min(n,worked(r))};
 
+const rate=(w,d)=>{let a=w.amount;(w.raise||[]).slice().sort((x,y)=>x.from<y.from?-1:1).forEach(x=>{if(d>=x.from)a=x.amount});return a};
 function pay(w,mo){
   const k=`${mo.getFullYear()}-${pad(mo.getMonth()+1)}`;
   const rs=S.recs.filter(r=>r.wp==w.id&&!r.off&&r.date.startsWith(k));
   const s={days:rs.length,min:0,base:0,night:0,ot:0,hol:0,wk:0};
   const weeks={};
-  rs.forEach(r=>{const m=worked(r);s.min+=m;
-    if(w.type=='hourly'){s.base+=m/60*w.amount;
-      if(w.night)s.night+=night(r)/60*w.amount*.5;
-      if(w.ot)s.ot+=Math.max(0,m-480)/60*w.amount*.5;
-      if(w.hol&&r.hol)s.hol+=m/60*w.amount*.5;
+  rs.forEach(r=>{const m=worked(r);s.min+=m;const R=rate(w,r.date);
+    if(w.type=='hourly'){s.base+=m/60*R;
+      if(w.night)s.night+=night(r)/60*R*.5;
+      if(w.ot)s.ot+=Math.max(0,m-480)/60*R*.5;
+      if(w.hol&&r.hol)s.hol+=m/60*R*.5;
       const d=parse(r.date);const mon=new Date(d);mon.setDate(d.getDate()-((d.getDay()+6)%7));
       weeks[ymd(mon)]=(weeks[ymd(mon)]||0)+m;
-    } else if(w.type=='daily')s.base+=w.amount;});
-  if(w.type=='monthly'&&rs.length)s.base=w.amount;
-  if(w.type=='hourly'&&w.wk)Object.values(weeks).forEach(m=>{if(m>=900)s.wk+=Math.min(m,2400)/60/40*8*w.amount});
+    } else if(w.type=='daily')s.base+=R;});
+  if(w.type=='monthly'&&rs.length)s.base=rate(w,k+'-01');
+  if(w.type=='hourly'&&w.wk)Object.entries(weeks).forEach(([k,m])=>{if(m>=900){const sun=parse(k);sun.setDate(sun.getDate()+6);s.wk+=Math.min(m,2400)/60/40*8*rate(w,ymd(sun))}});
     s.gross=s.base+s.night+s.ot+s.hol+s.wk;s.tax=s.gross*w.tax/100;
   s.net=s.gross-s.tax;return s;
 }
@@ -134,13 +137,13 @@ function render(){
 
 let calHide={}; // 숨긴 알바 id
 const dur=m=>{const h=Math.floor(m/60),mm=m%60;return h?(mm?`${h}시간 ${mm}분`:`${h}시간`):`${mm}분`};
-function recPay(w,r){const m=worked(r);if(!m)return 0;
-  if(w.type=='daily')return w.amount;
+function recPay(w,r){const m=worked(r);if(!m)return 0;const R=rate(w,r.date);
+  if(w.type=='daily')return R;
   if(w.type!='hourly')return 0;
-  let v=m/60*w.amount;
-  if(w.night)v+=night(r)/60*w.amount*.5;
-  if(w.ot)v+=Math.max(0,m-480)/60*w.amount*.5;
-  if(w.hol&&r.hol)v+=m/60*w.amount*.5;
+  let v=m/60*R;
+  if(w.night)v+=night(r)/60*R*.5;
+  if(w.ot)v+=Math.max(0,m-480)/60*R*.5;
+  if(w.hol&&r.hol)v+=m/60*R*.5;
   return v}
 // 주휴수당: 한 주(월~일) 근무가 15시간 이상이면 그 주 일요일에 지급되는 것으로 표시
 function weeklyMap(){const out={};
@@ -148,7 +151,7 @@ function weeklyMap(){const out={};
     S.recs.filter(r=>r.wp==w.id&&!r.off).forEach(r=>{const d=parse(r.date);const mon=new Date(d);mon.setDate(d.getDate()-((d.getDay()+6)%7));
       const k=ymd(mon);weeks[k]=(weeks[k]||0)+worked(r)});
     Object.entries(weeks).forEach(([k,m])=>{if(m<900)return;const sun=parse(k);sun.setDate(sun.getDate()+6);
-      const key=ymd(sun);out[key]=(out[key]||0)+Math.min(m,2400)/60/40*8*w.amount})});
+      const key=ymd(sun);out[key]=(out[key]||0)+Math.min(m,2400)/60/40*8*rate(w,key)})});
   return out}
 function calView(){
   const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1).getDay(),n=new Date(y,m+1,0).getDate();
@@ -198,13 +201,15 @@ function recForm(){const r=editRec;
   <div class="row"><button class="red" onclick="delRec()">삭제</button><button class="ghost" onclick="copyRec()">복사</button><button onclick="selDay=editRec.date;save();editRec=null;render()">완료</button></div></div>`}
 
 function wpList(){return `<div class="card"><button onclick="newWp()">+ 알바 추가</button></div>`+S.wps.map(w=>`<div class="card" onclick="editWp=wp('${w.id}');render()"><div class="row"><b style="color:${w.color}">● ${w.name}</b><span class="sub">${{hourly:'시급',daily:'일급',monthly:'월급'}[w.type]} ${won(w.amount)}</span></div><div class="sub">${hm(w.start)}–${hm(w.end)} ${w.alarm?`· ⏰ ${w.lead}분 전`:''}</div></div>`).join('')}
-function newWp(){const w={id:uid(),name:'새 알바',color:COLORS[S.wps.length%8],type:'hourly',amount:10320,start:540,end:1080,brk:60,days:[1,2,3,4,5],auto:true,night:false,ot:false,hol:false,wk:false,tax:0,alarm:true,lead:60};S.wps.push(w);save();editWp=w;render()}
+function addRaise(){const f=document.getElementById('rf').value,a=+document.getElementById('ra').value;if(!f||!a)return;(editWp.raise=editWp.raise||[]).push({from:f,amount:a});render()}
+function newWp(){const w={id:uid(),name:'새 알바',color:COLORS[S.wps.length%8],type:'hourly',amount:10320,raise:[{from:'2027-01-01',amount:10700}],start:540,end:1080,brk:60,days:[1,2,3,4,5],auto:true,night:false,ot:false,hol:false,wk:false,tax:0,alarm:true,lead:60};S.wps.push(w);save();editWp=w;render()}
 function wpForm(){const w=editWp;const cb=(k,l)=>`<div class="row">${l}<input type="checkbox" ${w[k]?'checked':''} onchange="editWp.${k}=this.checked"></div>`;
   return `<div class="card"><div class="row">이름<input value="${w.name}" onchange="editWp.name=this.value"></div>
   <div class="row dd">${COLORS.map(c=>`<span class="chip on" style="background:${c}" onclick="editWp.color='${c}';render()">${c==w.color?'✓':''}</span>`).join('')}</div>
   <div class="row">급여<select onchange="editWp.type=this.value;render()">${[['hourly','시급'],['daily','일급'],['monthly','월급']].map(([v,l])=>`<option value="${v}" ${w.type==v?'selected':''}>${l}</option>`).join('')}</select></div>
   <div class="row">금액(원)<input type="number" value="${w.amount}" onchange="editWp.amount=+this.value"></div>
-  ${w.type=='hourly'?'<div class="sub">참고: 2026년 최저시급 10,320원</div>':''}
+  ${w.type=='hourly'?'<div class="sub">참고: 2026년 최저시급 10,320원 · 2027년 10,700원</div>':''}
+  ${w.type!='monthly'?`<div class="row">금액 변경 예약<span><input type="date" id="rf" style="width:140px"> <input type="number" id="ra" placeholder="금액" style="width:80px"> <button onclick="addRaise()">추가</button></span></div>${(w.raise||[]).map((x,i)=>`<div class="row"><span class="sub">${x.from}부터 ${x.amount.toLocaleString('ko-KR')}원</span><button class="ghost" onclick="editWp.raise.splice(${i},1);render()">✕</button></div>`).join('')}`:''}
   <div class="row">출근<input type="time" value="${hm(w.start)}" onchange="editWp.start=toMin(this.value)"></div>
   <div class="row">퇴근<input type="time" value="${hm(w.end)}" onchange="editWp.end=toMin(this.value)"></div>
   <div class="row">휴게(분)<input type="number" value="${w.brk}" onchange="editWp.brk=+this.value"></div></div>
