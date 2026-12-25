@@ -25,9 +25,14 @@ header{padding:16px 16px 8px;font-size:22px;font-weight:700}
 .row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0}
 .sub{color:var(--sub);font-size:13px}
 button,select,input{font:inherit;color:inherit}
-button{border:0;border-radius:10px;padding:9px 14px;background:var(--ac);color:#fff}
+button{border:0;border-radius:10px;padding:0 16px;background:var(--ac);color:#fff}
 button.ghost{background:var(--bg);color:var(--tx)}button.red{background:#e5484d}
-input,select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;max-width:60%}
+input,select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:0 10px;height:42px;box-sizing:border-box;max-width:none}
+button{min-height:42px}
+.row>input:not([type=checkbox]),.row>select{width:58%;text-align:right;text-align-last:right}
+input[type=date],input[type=time]{text-align:right;min-width:0}
+.rz{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;padding:2px 0 8px}.rz input{width:100%}
+.rl{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 0}
 input[type=checkbox]{width:20px;height:20px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav button{flex:1;background:none;color:var(--sub);border-radius:0;padding:14px 0}nav button.on{color:var(--ac);font-weight:700}
@@ -209,7 +214,7 @@ function wpForm(){const w=editWp;const cb=(k,l)=>`<div class="row">${l}<input ty
   <div class="row">급여<select onchange="editWp.type=this.value;render()">${[['hourly','시급'],['daily','일급'],['monthly','월급']].map(([v,l])=>`<option value="${v}" ${w.type==v?'selected':''}>${l}</option>`).join('')}</select></div>
   <div class="row">금액(원)<input type="number" value="${w.amount}" onchange="editWp.amount=+this.value"></div>
   ${w.type=='hourly'?'<div class="sub">참고: 2026년 최저시급 10,320원 · 2027년 10,700원</div>':''}
-  ${w.type!='monthly'?`<div class="row">금액 변경 예약<span><input type="date" id="rf" style="width:140px"> <input type="number" id="ra" placeholder="금액" style="width:80px"> <button onclick="addRaise()">추가</button></span></div>${(w.raise||[]).map((x,i)=>`<div class="row"><span class="sub">${x.from}부터 ${x.amount.toLocaleString('ko-KR')}원</span><button class="ghost" onclick="editWp.raise.splice(${i},1);render()">✕</button></div>`).join('')}`:''}
+  ${w.type!='monthly'?`<div class="row" style="padding-bottom:0">금액 변경 예약</div><div class="rz"><input type="date" id="rf"><input type="number" id="ra" placeholder="금액(원)" inputmode="numeric"><button onclick="addRaise()">추가</button></div>${(w.raise||[]).map((x,i)=>`<div class="rl"><span class="sub">${x.from}부터 ${x.amount.toLocaleString('ko-KR')}원</span><button class="ghost" style="padding:0 14px" onclick="editWp.raise.splice(${i},1);render()">✕</button></div>`).join('')}`:''}
   <div class="row">출근<input type="time" value="${hm(w.start)}" onchange="editWp.start=toMin(this.value)"></div>
   <div class="row">퇴근<input type="time" value="${hm(w.end)}" onchange="editWp.end=toMin(this.value)"></div>
   <div class="row">휴게(분)<input type="number" value="${w.brk}" onchange="editWp.brk=+this.value"></div></div>
