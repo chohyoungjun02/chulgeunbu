@@ -32,7 +32,17 @@ input[type=checkbox]{width:20px;height:20px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav button{flex:1;background:none;color:var(--sub);border-radius:0;padding:14px 0}nav button.on{color:var(--ac);font-weight:700}
 .grid{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;gap:2px}
-.d{padding:4px 0;height:50px;border-radius:8px;cursor:pointer}.d.sel{background:var(--ac);color:#fff}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--line)}
+.cd{min-height:104px;border-bottom:1px solid var(--line);padding:2px 1px 3px;display:flex;flex-direction:column;gap:2px;cursor:pointer;min-width:0}
+.cd.sel{background:rgba(79,142,247,.16)}.cd.today .n{background:var(--ac);color:#fff;border-radius:9px}
+.cd .n{font-size:13px;line-height:18px;padding:0 4px;align-self:flex-start;margin-left:1px}
+.cd.sun .n{color:#e5484d}.cd.sat .n{color:#3b82f6}.cd.today .n{color:#fff}
+.pill{color:#fff;border-radius:4px;font-size:10px;line-height:15px;padding:1px 3px;white-space:nowrap;overflow:hidden;letter-spacing:-.4px}
+.tag{font-size:10px;line-height:13px;white-space:nowrap;overflow:hidden;letter-spacing:-.4px;color:var(--sub)}.tag i{font-style:normal;color:#f08a24}
+.amt{margin-top:auto;text-align:right;font-size:10.5px;letter-spacing:-.4px;color:var(--sub);padding-right:3px}.amt.neg{color:#e5484d}
+.wchips{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.wchip{color:#fff;border-radius:20px;padding:8px 14px;font-weight:700;font-size:15px;cursor:pointer}.wchip.off{opacity:.3}
+.total{margin-left:auto;font-size:22px;font-weight:800}
 .dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 1px}
 .dd{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
 .chip{width:34px;height:34px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--bg)}
@@ -122,16 +132,45 @@ function render(){
   a.innerHTML={cal:calView,pay:payView,wp:wpList,alarm:alarmView}[tab]();
 }
 
+let calHide={}; // 숨긴 알바 id
+const dur=m=>{const h=Math.floor(m/60),mm=m%60;return h?(mm?`${h}시간 ${mm}분`:`${h}시간`):`${mm}분`};
+function recPay(w,r){const m=worked(r);if(!m)return 0;
+  if(w.type=='daily')return w.amount;
+  if(w.type!='hourly')return 0;
+  let v=m/60*w.amount;
+  if(w.night)v+=night(r)/60*w.amount*.5;
+  if(w.ot)v+=Math.max(0,m-480)/60*w.amount*.5;
+  if(w.hol&&r.hol)v+=m/60*w.amount*.5;
+  return v}
+// 주휴수당: 한 주(월~일) 근무가 15시간 이상이면 그 주 일요일에 지급되는 것으로 표시
+function weeklyMap(){const out={};
+  S.wps.filter(w=>w.type=='hourly'&&w.wk&&!calHide[w.id]).forEach(w=>{const weeks={};
+    S.recs.filter(r=>r.wp==w.id&&!r.off).forEach(r=>{const d=parse(r.date);const mon=new Date(d);mon.setDate(d.getDate()-((d.getDay()+6)%7));
+      const k=ymd(mon);weeks[k]=(weeks[k]||0)+worked(r)});
+    Object.entries(weeks).forEach(([k,m])=>{if(m<900)return;const sun=parse(k);sun.setDate(sun.getDate()+6);
+      const key=ymd(sun);out[key]=(out[key]||0)+Math.min(m,2400)/60/40*8*w.amount})});
+  return out}
 function calView(){
   const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1).getDay(),n=new Date(y,m+1,0).getDate();
-  let cells='';for(let i=0;i<first;i++)cells+='<div></div>';
-  for(let d=1;d<=n;d++){const k=`${y}-${pad(m+1)}-${pad(d)}`;
-    const dots=S.recs.filter(r=>r.date==k&&!r.off).slice(0,3).map(r=>`<span class="dot" style="background:${wp(r.wp)?.color||'#999'}"></span>`).join('');
-    cells+=`<div class="d ${k==selDay?'sel':''}" onclick="selDay='${k}';render()">${d}<br>${dots}</div>`}
+  const wk=weeklyMap(),todayK=ymd(new Date());
+  const vis=S.wps.filter(w=>!calHide[w.id]);
+  const mo=new Date(y,m,1),sums=vis.map(w=>pay(w,mo));
+  const total=sums.reduce((a,s)=>a+s.net,0),taxSum=sums.reduce((a,s)=>a+s.tax,0);
+  let cells='';for(let i=0;i<first;i++)cells+='<div class="cd" style="cursor:default"></div>';
+  for(let d=1;d<=n;d++){const k=`${y}-${pad(m+1)}-${pad(d)}`,dow=(first+d-1)%7;
+    const recs=S.recs.filter(r=>r.date==k&&!r.off&&!calHide[r.wp]).sort((a,b)=>a.start-b.start);
+    const pills=recs.map(r=>`<div class="pill" style="background:${wp(r.wp)?.color||'#999'}">${dur(worked(r))}</div>`).join('');
+    let amt=recs.reduce((a,r)=>a+(wp(r.wp)?recPay(wp(r.wp),r):0),0),tags='';
+    if(wk[k]){amt+=wk[k];tags+='<div class="tag"><i>●</i> 주휴 수당</div>'}
+    let neg=false;
+    if(d==n&&taxSum>0){tags+='<div class="tag"><i>●</i> 세금</div>';amt-=taxSum;neg=amt<0}
+    cells+=`<div class="cd ${dow==0?'sun':dow==6?'sat':''} ${k==selDay?'sel':''} ${k==todayK?'today':''}" onclick="selDay='${k}';render()"><div class="n">${d}</div>${pills}${tags}<div class="amt ${neg?'neg':''}">${amt?Math.round(amt).toLocaleString('ko-KR'):''}</div></div>`}
+  const chips=S.wps.map(w=>`<span class="wchip ${calHide[w.id]?'off':''}" style="background:${w.color}" onclick="calHide['${w.id}']=!calHide['${w.id}'];render()">${w.name}</span>`).join('');
   const list=S.recs.filter(r=>r.date==selDay).map(r=>{const w=wp(r.wp);
-    return `<div class="row" onclick="editRec=S.recs.find(x=>x.id=='${r.id}');render()"><div><b style="color:${w?.color}">●</b> ${w?.name||'(삭제됨)'}<div class="sub">${r.off?'휴무':`${hm(r.start)}–${hm(r.end)} · ${Math.floor(worked(r)/60)}시간 ${worked(r)%60}분`}</div></div><span>${!r.off&&r.alarm&&w?.alarm?'⏰':''}</span></div>`}).join('')||'<div class="sub">근무 기록이 없어요</div>';
-  return `<div class="card"><div class="row"><button class="ghost" onclick="month=new Date(${y},${m-1},1);render()">‹</button><b>${y}년 ${m+1}월</b><button class="ghost" onclick="month=new Date(${y},${m+1},1);render()">›</button></div>
-  <div class="grid sub">${DAYS.map(d=>`<div>${d}</div>`).join('')}</div><div class="grid">${cells}</div></div>
+    return `<div class="row" onclick="editRec=S.recs.find(x=>x.id=='${r.id}');render()"><div><b style="color:${w?.color}">●</b> ${w?.name||'(삭제됨)'}<div class="sub">${r.off?'휴무':`${hm(r.start)}–${hm(r.end)} · ${dur(worked(r))}`}</div></div><span>${!r.off&&r.alarm&&w?.alarm?'⏰':''}</span></div>`}).join('')||'<div class="sub">근무 기록이 없어요</div>';
+  return `<div class="card"><div class="wchips">${chips}<span class="total">${won(total)}</span></div></div>
+  <div class="card" style="padding:12px 0 0;overflow:hidden"><div class="row" style="padding:0 12px 8px"><button class="ghost" onclick="month=new Date(${y},${m-1},1);render()">‹</button><b>${y}년 ${m+1}월</b><button class="ghost" onclick="month=new Date(${y},${m+1},1);render()">›</button></div>
+  <div class="grid sub" style="padding-bottom:4px">${DAYS.map((d,i)=>`<div style="color:${i==0?'#e5484d':i==6?'#3b82f6':'inherit'}">${d}</div>`).join('')}</div><div class="cal">${cells}</div></div>
   <div class="card"><div class="row"><b>${selDay}</b><span><button onclick="addRec()">+ 추가</button></span></div>
   ${clip?`<div class="row"><span class="sub">복사됨: ${wp(clip.wp)?.name||''} ${hm(clip.start)}–${hm(clip.end)}</span><span><button class="ghost" onclick="pasteRec()">붙여넣기</button> <button class="ghost" onclick="clip=null;render()">✕</button></span></div>`:''}${S.wps.length?list:'<div class="sub">먼저 알바 탭에서 일터를 추가하세요</div>'}</div>`;
 }
