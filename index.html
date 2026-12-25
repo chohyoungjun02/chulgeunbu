@@ -31,7 +31,7 @@ input,select{background:var(--bg);border:1px solid var(--line);border-radius:8px
 button{min-height:42px}
 .row>input:not([type=checkbox]),.row>select{width:58%;text-align:right;text-align-last:right}
 input[type=date],input[type=time]{text-align:right;min-width:0}
-.rz{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;padding:2px 0 8px}.rz input{width:100%}
+.rz{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:2px 0 8px}.rz input{width:100%;min-width:0;max-width:100%;-webkit-appearance:none;appearance:none;text-align:left;display:block}.rz button{grid-column:1/-1}
 .rl{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 0}
 input[type=checkbox]{width:20px;height:20px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
